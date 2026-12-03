@@ -56,7 +56,9 @@ def _periodic_bond_segments(pos_a, pos_b, box_length):
         yield start, stop
 
 
-def plot_network(network, box_length=None):
+def plot_network(network, box_length=None,
+                 marker_size=36, bond_width=1.5,
+                 bond_alpha=1.0):
     """
     Create a 3D visualization of a polymer network.
 
@@ -64,7 +66,7 @@ def plot_network(network, box_length=None):
     3D space. Bonds between particles are represented as lines
     connecting their positions.
 
-       Parameters
+    Parameters
     ----------
     network : Network
         Polymer network containing particles and bonds.
@@ -74,6 +76,12 @@ def plot_network(network, box_length=None):
         Length of the cubic simulation box in nanometers.
         When provided, all three axes use fixed limits from
         zero to the specified box length.
+    marker_size : float, optional
+        Particle marker area in points squared.
+    bond_width : float, optional
+        Width of bond lines in points.
+    bond_alpha : float, optional
+        Bond opacity between zero and one.
 
     Returns
     -------
@@ -105,7 +113,12 @@ def plot_network(network, box_length=None):
         colors.append(species_colors[particle.species])
 
     # Plot particles as points in 3D space.
-    ax.scatter(x, y, z, c=colors, depthshade=False)
+    ax.scatter(
+        x, y, z,
+        c=colors,
+        s=marker_size,
+        depthshade=False
+    )
 
     # Create a legend identifying each particle species.
     for species, color in species_colors.items():
@@ -137,6 +150,8 @@ def plot_network(network, box_length=None):
                 [start[1], stop[1]],
                 [start[2], stop[2]],
                 color="gray",
+                linewidth=bond_width,
+                alpha=bond_alpha,
             )
 
     # Label coordinate axes using nanometers.
@@ -149,6 +164,7 @@ def plot_network(network, box_length=None):
         ax.set_xlim(0, box_length)
         ax.set_ylim(0, box_length)
         ax.set_zlim(0, box_length)
+        ax.set_box_aspect([1, 1, 1])  # Equal aspect ratio for all axes.
 
     # Display the current simulation step.
     ax.set_title(f"Network at step {network.time}")
@@ -157,7 +173,9 @@ def plot_network(network, box_length=None):
     return fig
 
 
-def plot_snapshots(snapshots, output_dir, box_length=None):
+def plot_snapshots(snapshots, output_dir, box_length=None,
+                   marker_size=36, bond_width=1.5,
+                   bond_alpha=1.0):
     """
     Generate and save a 3D visualization for each network snapshot.
 
@@ -167,6 +185,14 @@ def plot_snapshots(snapshots, output_dir, box_length=None):
         Network snapshots from different simulation steps.
     output_dir : str or Path
         Directory where the generated PNG files will be saved.
+    box_length : float, optional
+        Length of the cubic simulation box in nanometers.
+    marker_size : float, optional
+        Particle marker area in points squared.
+    bond_width : float, optional
+        Width of bond lines in points.
+    bond_alpha : float, optional
+        Bond opacity between zero and one.
 
     Returns
     -------
@@ -180,7 +206,13 @@ def plot_snapshots(snapshots, output_dir, box_length=None):
 
     # Generate and save a figure for each simulation snapshot.
     for network in snapshots:
-        fig = plot_network(network, box_length=box_length)
+        fig = plot_network(
+            network,
+            box_length=box_length,
+            marker_size=marker_size,
+            bond_width=bond_width,
+            bond_alpha=bond_alpha,
+        )
 
         filename = f"step_{network.time:06d}.png"
         fig.savefig(output_dir / filename, dpi=150)
@@ -188,7 +220,9 @@ def plot_snapshots(snapshots, output_dir, box_length=None):
         plt.close(fig)
 
 
-def animate_snapshots(snapshots, output_file, box_length=None):
+def animate_snapshots(snapshots, output_file, box_length=None,
+                      marker_size=36, bond_width=1.5,
+                      bond_alpha=1.0, duration=300):
     """
     Create an animated GIF showing network evolution.
 
@@ -198,6 +232,16 @@ def animate_snapshots(snapshots, output_file, box_length=None):
         Network snapshots at different simulation steps.
     output_file : str or Path
         Filename for the generated GIF.
+    box_length : float, optional
+        Length of the cubic simulation box in nanometers.
+    marker_size : float, optional
+        Particle marker area in points squared.
+    bond_width : float, optional
+        Width of bond lines in points.
+    bond_alpha : float, optional
+        Bond opacity between zero and one.
+    duration : int, optional
+        Duration of each frame in milliseconds.
 
     Returns
     -------
@@ -209,7 +253,13 @@ def animate_snapshots(snapshots, output_file, box_length=None):
 
     # Generate an image for each network snapshot.
     for network in snapshots:
-        fig = plot_network(network, box_length=box_length)
+        fig = plot_network(
+            network,
+            box_length=box_length,
+            marker_size=marker_size,
+            bond_width=bond_width,
+            bond_alpha=bond_alpha
+        )
 
         # Render the figure before capturing the image.
         fig.canvas.draw()
@@ -229,6 +279,6 @@ def animate_snapshots(snapshots, output_file, box_length=None):
         output_file,
         save_all=True,
         append_images=frames[1:],
-        duration=300,
+        duration=duration,
         loop=0,
     )

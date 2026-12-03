@@ -226,12 +226,17 @@ class TestVisualization(unittest.TestCase):
         with TemporaryDirectory() as directory:
             output = Path(directory) / "animation.gif"
 
-            animate_snapshots([initial, final], output)
+            animate_snapshots(
+                [initial, final],
+                output,
+                duration=600,
+            )
 
             self.assertTrue(output.is_file())
 
             with Image.open(output) as gif:
                 self.assertEqual(gif.n_frames, 2)
+                self.assertEqual(gif.info["duration"], 600)
 
     def test_plot_network_fixed_axis_limits(self):
         """Verify that the plot uses the specified simulation box size."""
@@ -248,6 +253,41 @@ class TestVisualization(unittest.TestCase):
         self.assertEqual(ax.get_xlim(), (0.0, 12.0))
         self.assertEqual(ax.get_ylim(), (0.0, 12.0))
         self.assertEqual(ax.get_zlim(), (0.0, 12.0))
+
+    def test_plot_network_custom_styles(self):
+        """Verify customizable particle and bond properties."""
+
+        particles = [
+            Particle(0, "monomer", [0.0, 0.0, 0.0], 1),
+            Particle(1, "monomer", [1.0, 2.0, 3.0], 1),
+        ]
+
+        network = Network(particles)
+        network.add_bond(0, 1, step=0)
+
+        fig = plot_network(
+            network,
+            marker_size=8,
+            bond_width=2.0,
+            bond_alpha=0.5,
+        )
+        ax = fig.axes[0]
+
+        self.assertEqual(ax.collections[0].get_sizes()[0], 8)
+        self.assertEqual(ax.lines[0].get_linewidth(), 2.0)
+        self.assertEqual(ax.lines[0].get_alpha(), 0.5)
+
+    def test_plot_network_equal_box_aspect(self):
+        """Verify equal spatial scaling for a cubic box."""
+
+        network = Network([])
+        fig = plot_network(network, box_length=12.0)
+        ax = fig.axes[0]
+
+        aspect = ax.get_box_aspect()
+
+        self.assertAlmostEqual(aspect[0], aspect[1])
+        self.assertAlmostEqual(aspect[1], aspect[2])
 
     def tearDown(self):
         """Close all Matplotlib figures after each test."""

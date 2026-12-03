@@ -192,6 +192,40 @@ animate_snapshots(
 
 Providing `box_length` is recommended for simulations using periodic boundaries and ensures consistent axis limits across frames.
 
+### Customize visualization appearance
+
+Particle marker size, bond width, and bond opacity can be
+adjusted to improve readability in dense polymer networks.
+
+| Parameter | Default | Description |
+| --- | --- | --- |
+| `marker_size` | 36 | Particle marker area (points squared) |
+| `bond_width` | 1.5 | Bond line width (points) |
+| `bond_alpha` | 1.0 | Bond opacity (0 to 1) |
+| `duration` | 300 | GIF frame duration (milliseconds) |
+
+The appearance parameters are supported by `plot_network()`,
+`plot_snapshots()`, and `animate_snapshots()`. The `duration`
+parameter is specific to `animate_snapshots()`.
+
+When `box_length` is provided, all three spatial axes maintain
+an equal aspect ratio.
+
+For example, smaller particle markers can improve bond
+visibility in dense networks:
+
+```python
+animate_snapshots(
+    result.snapshots,
+    "figures/gelation_animation.gif",
+    box_length=result.config.box_length_nm,
+    marker_size=8,
+    bond_width=1.2,
+    bond_alpha=0.9,
+    duration=600,
+)
+```
+
 ## Public interfacial contract
 
 | Public attribute | Type | Exact interpretation |
