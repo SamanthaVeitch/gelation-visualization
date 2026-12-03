@@ -58,7 +58,7 @@ def calc_kd(init_data, config):
     if len(time) < 2:
         return None
 
-    slope, intercept = np.polyfit(time, log_frac, 1)
+    slope, _ = np.polyfit(time, log_frac, 1)
 
     return -float(slope)
 
@@ -67,13 +67,20 @@ def calc_kp(snapshots, events, config):
     """Estimate effective kp over consecutive snapshot intervals.
 
     Returns:
-        List of tuples (start, end, prop_rxn_num, rp, kp).
+        List of tuples (start, end, prop_rxn_num, rp, conc_product, kp).
     """
     if len(snapshots) < 2:
         return []
 
     results = []
     event_idx = 0
+
+    mon_prev = sum(p.functionality for p in snapshots[0].particles)
+    rad_prev = sum(p.active_radical for p in snapshots[0].particles)
+
+    while (event_idx < len(events)
+           and events[event_idx][0] <= snapshots[0].time):
+        event_idx += 1
 
     for prev, curr in zip(snapshots, snapshots[1:]):
         dt = calc_interval(prev.time, curr.time, config)
@@ -84,16 +91,13 @@ def calc_kp(snapshots, events, config):
                 prop_rxn_num += 1
             event_idx += 1
 
-        mon_prev = sum(p.functionality for p in prev.particles)
         mon_curr = sum(p.functionality for p in curr.particles)
-        rad_prev = sum(p.active_radical for p in prev.particles)
         rad_curr = sum(p.active_radical for p in curr.particles)
 
         mon_conc = calc_conc(mon_prev + mon_curr, config) / 2
         rad_conc = calc_conc(rad_prev + rad_curr, config) / 2
 
         rp = calc_conc(prop_rxn_num, config) / dt
-        denom = mon_conc * rad_conc
         conc_product = mon_conc * rad_conc
 
         if conc_product <= 0:
@@ -101,12 +105,13 @@ def calc_kp(snapshots, events, config):
         else:
             kp = rp / conc_product
 
-        results.append((prev.time,
-                        curr.time,
-                        prop_rxn_num,
-                        rp,
-                        conc_product,
-                        kp))
+        results.append((
+            prev.time,
+            curr.time,
+            prop_rxn_num,
+            rp,
+            conc_product,
+            kp))
 
     return results
 
@@ -143,6 +148,14 @@ def calc_kt(snapshots, events, config):
     results = []
     event_idx = 0
 
+    rad_prev = sum(
+        p.active_radical for p in snapshots[0].particles
+    )
+
+    while (event_idx < len(events)
+           and events[event_idx][0] <= snapshots[0].time):
+        event_idx += 1
+
     for prev, curr in zip(snapshots, snapshots[1:]):
         dt = calc_interval(prev.time, curr.time, config)
         term_rxn_num = 0
@@ -161,8 +174,8 @@ def calc_kt(snapshots, events, config):
 
             event_idx += 1
 
-        rad_prev = sum(p.active_radical for p in prev.particles)
         rad_curr = sum(p.active_radical for p in curr.particles)
+        rad_next = rad_curr
 
         if curr.time == config.max_steps and config.quench_at_end:
             rad_curr += quench_num
@@ -173,11 +186,10 @@ def calc_kt(snapshots, events, config):
         conc_squared = (conc_prev ** 2 + conc_curr ** 2) / 2
         rt = 2 * calc_conc(term_rxn_num, config) / dt
 
-        denom = 2 * conc_squared
-        if denom <= 0:
+        if conc_squared <= 0:
             kt = None
         else:
-            kt = rt / denom
+            kt = rt / (2 * conc_squared)
 
         vinyl_num = sum(p.functionality for p in curr.particles)
         conv = (
@@ -186,9 +198,16 @@ def calc_kt(snapshots, events, config):
         )
 
         results.append((
-            prev.time, curr.time, term_rxn_num,
-            rt, conc_squared, kt, conv,
+            prev.time,
+            curr.time,
+            term_rxn_num,
+            rt,
+            conc_squared,
+            kt,
+            conv,
         ))
+        rad_prev = rad_curr
+        rad_prev = rad_next
 
     return results
 
@@ -224,8 +243,8 @@ def calc_init_eff(events):
     """Calculate the fraction of resolved initiations that propagate.
 
     Returns:
-        Fraction of successful initiations
-        over (successful initiations + successful initiations),
+        Fraction of successful initiations over the total number
+        of successful and unsuccessful resolved initiations,
         or None if no initiations have resolved.
     """
     active = set()
@@ -309,16 +328,6 @@ def calc_half_life(kd):
         raise ValueError("kd must be positive.")
     else:
         return math.log(2) / kd
-
-
-"""
-def calc_init_rate_theor(conc, kd, eff):
-    #Calculate theoretical initiation rate in mol/(L s).
-    if conc < 0 or kd < 0 or not 0 <= eff <= 1:
-        raise ValueError("Invalid concentration, kd, or efficiency.")
-
-    return 2 * eff * kd * conc
-"""
 
 
 def calc_init_rate(steps, events, config):
@@ -462,6 +471,134 @@ def calc_chain_len_run(events):
 
     return prop_num / (2 * term_num) if term_num else None
 
+# Polymer mass calculations
+
+
+def find_component(network):
+    """Identify all covalently connected components in a network.
+
+    Parameters:
+        network: Network containing particles and their bonded neighbors.
+
+    Returns:
+        Tuple (components, component_of).
+        components is a list of particle ID lists.
+        component_of maps each particle ID to its component index.
+    """
+    component_of = [-1] * len(network.particles)
+    components = []
+
+    for particle in network.particles:
+        if component_of[particle.id] != -1:
+            continue
+
+        component_id = len(components)
+        component = []
+        stack = [particle.id]
+        component_of[particle.id] = component_id
+
+        while stack:
+            particle_id = stack.pop()
+            component.append(particle_id)
+
+            for neighbor_id in network.particles[particle_id].bonded:
+                if component_of[neighbor_id] == -1:
+                    component_of[neighbor_id] = component_id
+                    stack.append(neighbor_id)
+
+        components.append(component)
+
+    return components, component_of
+
+
+def calc_component_masses(network, config, components):
+    """Calculate molar masses for all connected components.
+
+    Parameters:
+        network: Network containing particles and their species.
+        config: Simulation configuration containing species molar masses.
+        components: List of particle ID lists from find_component().
+
+    Returns:
+        List of component molar masses in g/mol, ordered by component ID.
+        Includes isolated particles and unreacted reagents.
+    """
+    species_masses = {
+        "monomer": config.monomer_molecular_weight_g_mol,
+        "crosslinker": config.crosslinker_molecular_weight_g_mol,
+        "initiator": config.initiator_molecular_weight_g_mol,
+    }
+
+    masses = []
+
+    for component in components:
+        mass = sum(
+            species_masses[network.particles[particle_id].species]
+            for particle_id in component
+        )
+        masses.append(mass)
+
+    return masses
+
+
+def select_polymer_for_masses(network, components, masses, return_ids=False):
+    """Select molar masses of covalently connected polymer molecules.
+
+    Parameters:
+        network: Network containing particles and their species.
+        components: List of particle ID lists from find_component().
+        masses: Component molar masses from calc_component_masses().
+        return_ids: Whether to include the original component IDs.
+
+        Returns:
+        List of polymer molar masses in g/mol when return_ids is False.
+        List of (component_id, molar_mass) tuples when return_ids is True.
+        Excludes isolated reagents and initiator-only components.
+    """
+    polymer_masses = []
+
+    for component_id, (component, mass) in enumerate(
+            zip(components, masses)
+    ):
+        if len(component) < 2:
+            continue
+
+        if any(
+            network.particles[particle_id].species
+            in ("monomer", "crosslinker")
+            for particle_id in component
+        ):
+            if return_ids:
+                polymer_masses.append((component_id, mass))
+            else:
+                polymer_masses.append(mass)
+
+    return polymer_masses
+
+
+def calc_molecular_weight_stats(polymer_masses):
+    """Calculate molecular-weight averages and dispersity.
+
+    Parameters:
+        polymer_masses: List of polymer molar masses in g/mol.
+
+    Returns:
+        Tuple (Mn, Mw, PDI).
+        Mn and Mw are in g/mol; PDI is dimensionless.
+        Returns (None, None, None) for an empty population.
+    """
+    if not polymer_masses:
+        return None, None, None
+
+    total_mass = sum(polymer_masses)
+    squared_mass = sum(mass ** 2 for mass in polymer_masses)
+
+    mn = total_mass / len(polymer_masses)
+    mw = squared_mass / total_mass
+    pdi = mw / mn
+
+    return mn, mw, pdi
+
 
 # Data export
 def calc_kinetic_params(result):
@@ -583,6 +720,18 @@ def calc_validation_constants(result, params):
         params["init_eff"],
     )
 
+    components, _ = find_component(result.network)
+
+    masses = calc_component_masses(
+        result.network, config, components
+    )
+
+    polymer_masses = select_polymer_for_masses(
+        result.network, components, masses
+    )
+
+    mn, mw, pdi = calc_molecular_weight_stats(polymer_masses)
+
     return [
         ("Seed", config.seed, None),
         ("Snapshot interval", config.snapshot_interval, "steps"),
@@ -596,6 +745,12 @@ def calc_validation_constants(result, params):
         ("Volume", volume, "L"),
         ("Crosslinker functionality",
          config.crosslinker_functionality, "groups/particle"),
+        ("Monomer molar mass",
+         config.monomer_molecular_weight_g_mol, "g/mol"),
+        ("Crosslinker molar mass",
+         config.crosslinker_molecular_weight_g_mol, "g/mol"),
+        ("Initiator molar mass",
+         config.initiator_molecular_weight_g_mol, "g/mol"),
         ("Monomer diffusion",
          config.monomer_diffusion_nm2_s, "nm^2/s"),
         ("Crosslinker diffusion",
@@ -621,9 +776,7 @@ def calc_validation_constants(result, params):
          rad_ss, "mol/L"),
         ("Completed-run kinetic chain length",
          params["chain_len_run"], "propagations/chain"),
-        ("Predicted mean kinetic chain length",
-         None, "propagations/chain"),
-        ("Mn", None, "g/mol"),
-        ("Mw", None, "g/mol"),
-        ("PDI", None, "dimensionless"),
+        ("Mn", mn, "g/mol"),
+        ("Mw", mw, "g/mol"),
+        ("PDI", pdi, "dimensionless"),
     ]

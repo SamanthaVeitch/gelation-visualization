@@ -10,6 +10,11 @@ import csv
 import json
 from pathlib import Path
 
+from .analysis import (
+    find_component,
+    calc_component_masses,
+    select_polymer_for_masses,
+)
 from .model import Network
 from .simulator import SimulationResult
 
@@ -74,6 +79,47 @@ def export_network(network: Network, prefix: Path) -> tuple[Path, Path]:
     return particle_path, bond_path
 
 
+def export_polymer_masses(result, output_dir):
+    """Export final-network polymer molecule masses and particle IDs.
+
+    Parameters:
+        result: Simulation result containing the final network and config.
+        output_dir: Directory where the CSV file will be written.
+
+    Returns:
+        Path to the polymer_masses.csv file.
+    """
+    network = result.network
+    components, _ = find_component(network)
+    masses = calc_component_masses(
+        network, result.config, components
+    )
+    selected = select_polymer_for_masses(
+        network, components, masses, return_ids=True
+    )
+
+    rows = []
+
+    for component_id, mass in selected:
+        particle_ids = sorted(components[component_id])
+        rows.append((
+            component_id,
+            len(particle_ids),
+            mass,
+            ";".join(str(particle_id) for particle_id in particle_ids),
+        ))
+
+    path = Path(output_dir) / "polymer_masses.csv"
+    _write_csv(
+        path,
+        ("component_id", "particle_count",
+         "molar_mass_g_mol", "particle_ids"),
+        rows,
+    )
+
+    return path
+
+
 def export_result(
         result: SimulationResult,
         output_dir: str | Path) -> Path:
@@ -94,6 +140,7 @@ def export_result(
 
     export_network(result.network, root / "network")
     _write_csv(root / "events.csv", EVENT_FIELDS, result.events_log)
+    export_polymer_masses(result, root)
 
     with (root / "config.json").open("w", encoding="utf-8") as handle:
         json.dump(result.config.to_dict(), handle, indent=2, sort_keys=True)
