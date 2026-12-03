@@ -163,6 +163,10 @@ class Simulator:
         """Choose combination or disproportionation for adjacent radicals.
 
         One unordered radical pair receives at most one categorical trial.
+        Each unordered pair is evaluated only by the radical appearing
+        earlier in the randomized processing order. Successful
+        termination deactivates both radicals.
+
         Combination adds a bond; disproportionation ends both radicals
         without forming a bond.  Occupied edges cannot receive a duplicate
         combination bond, but may undergo disproportionation.
@@ -173,10 +177,11 @@ class Simulator:
         if len(radicals) < 2:
             return
         self.rng.shuffle(radicals)
+        rank = {particle_id: i for i, particle_id in enumerate(radicals)}
         visited: set[int] = set()
         for particle_id in radicals:
             source = self.network.particles[particle_id]
-            if not source.active_radical or particle_id in visited:
+            if not source.active_radical:
                 continue
             neighbors = tree.query_ball_point(
                 source.position, r=config.capture_radius_nm)
@@ -184,7 +189,7 @@ class Simulator:
                 neighbor for neighbor in neighbors
                 if neighbor != particle_id
                 and self.network.particles[neighbor].active_radical
-                and neighbor not in visited
+                and rank[neighbor] > rank[particle_id]
             ]
             self.rng.shuffle(neighbors)
             for target_id in neighbors:
@@ -208,8 +213,6 @@ class Simulator:
                 self.events_log.append([
                     step, event, particle_id, target_id,
                 ])
-                visited.add(particle_id)
-                visited.add(target_id)
                 break
 
     def _propagate_radicals(self, step: int, tree: cKDTree) -> None:

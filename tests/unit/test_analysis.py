@@ -27,13 +27,19 @@ from gelation_sim.analysis import (
     calc_poly_rate_ss,
     calc_chain_len,
     calc_chain_len_run,
+    # polymer mass
+    find_component,
+    calc_component_masses,
+    select_polymer_for_masses,
+    calc_molecular_weight_stats,
     # data export
     calc_kinetic_params,
     calc_validation_rows,
     calc_validation_constants,
 )
+
 from gelation_sim.config import AVOGADRO, SimulationConfig
-from gelation_sim.export import export_validation
+from gelation_sim.export import export_validation, export_result
 from gelation_sim.model import Network, Particle
 from gelation_sim.simulator import SimulationResult
 
@@ -357,8 +363,180 @@ def test_calc_chain_len_run():
     assert calc_chain_len_run(events) == pytest.approx(0.75)
     assert calc_chain_len_run([]) is None
 
+# polymer mass
 
-# Data export
+
+def test_find_component_empty():
+    """Check component identification for an empty network."""
+    network = Network([])
+
+    components, component_of = find_component(network)
+
+    assert components == []
+    assert component_of == []
+
+
+def test_find_component_isolated():
+    """Check that isolated particles form separate components."""
+    particles = [
+        Particle(i, "monomer", [i, 0, 0], 1)
+        for i in range(3)
+    ]
+    network = Network(particles)
+
+    components, component_of = find_component(network)
+
+    assert components == [[0], [1], [2]]
+    assert component_of == [0, 1, 2]
+
+
+def test_find_component_linear():
+    """Check component identification for a linear polymer."""
+    particles = [
+        Particle(i, "monomer", [i, 0, 0], 1)
+        for i in range(4)
+    ]
+    network = Network(particles)
+    network.add_bond(0, 1, 1)
+    network.add_bond(1, 2, 2)
+    network.add_bond(2, 3, 3)
+
+    components, component_of = find_component(network)
+
+    assert len(components) == 1
+    assert set(components[0]) == {0, 1, 2, 3}
+    assert component_of == [0, 0, 0, 0]
+
+
+def test_find_component_crosslinked():
+    """Check connected components containing a crosslinker."""
+    particles = [
+        Particle(i, "monomer", [i, 0, 0], 1)
+        for i in range(5)
+    ]
+    particles.append(
+        Particle(5, "crosslinker", [5, 0, 0], 2)
+    )
+    network = Network(particles)
+
+    network.add_bond(0, 1, 1)
+    network.add_bond(1, 5, 2)
+    network.add_bond(5, 2, 3)
+    network.add_bond(2, 3, 4)
+
+    components, component_of = find_component(network)
+
+    assert len(components) == 2
+    assert set(components[0]) == {0, 1, 2, 3, 5}
+    assert components[1] == [4]
+    assert component_of == [0, 0, 0, 0, 1, 0]
+
+
+def test_find_component_cycle():
+    """Check that cyclic bonds do not duplicate particles."""
+    particles = [
+        Particle(i, "monomer", [i, 0, 0], 1)
+        for i in range(3)
+    ]
+    network = Network(particles)
+
+    network.add_bond(0, 1, 1)
+    network.add_bond(1, 2, 2)
+    network.add_bond(2, 0, 3)
+
+    components, component_of = find_component(network)
+
+    assert len(components) == 1
+    assert len(components[0]) == 3
+    assert set(components[0]) == {0, 1, 2}
+    assert component_of == [0, 0, 0]
+
+
+def test_calc_component_masses_empty():
+    """Check mass calculation for an empty network."""
+    network = Network([])
+    components, _ = find_component(network)
+
+    assert calc_component_masses(
+        network, SimulationConfig(), components
+    ) == []
+
+
+def test_calc_component_masses():
+    """Check component masses, isolated reagents, and mass conservation."""
+    config = SimulationConfig()
+    particles = [
+        Particle(0, "initiator", [0, 0, 0], 0),
+        Particle(1, "monomer", [1, 0, 0], 0),
+        Particle(2, "crosslinker", [2, 0, 0], 0),
+        Particle(3, "monomer", [3, 0, 0], 1),
+        Particle(4, "initiator", [4, 0, 0], 0),
+    ]
+    network = Network(particles)
+    network.add_bond(0, 1, 1)
+    network.add_bond(1, 2, 2)
+
+    components, _ = find_component(network)
+    masses = calc_component_masses(network, config, components)
+
+    mi = config.initiator_molecular_weight_g_mol
+    mm = config.monomer_molecular_weight_g_mol
+    mx = config.crosslinker_molecular_weight_g_mol
+
+    assert masses == pytest.approx([mi + mm + mx, mm, mi])
+    assert sum(masses) == pytest.approx(2 * mi + 2 * mm + mx)
+
+
+def test_select_polymer_for_masses():
+    """Check polymer selection excludes isolated and initiator-only species."""
+    config = SimulationConfig()
+    particles = [
+        Particle(0, "initiator", [0, 0, 0], 0),
+        Particle(1, "monomer", [1, 0, 0], 0),
+        Particle(2, "crosslinker", [2, 0, 0], 0),
+        Particle(3, "monomer", [3, 0, 0], 1),
+        Particle(4, "initiator", [4, 0, 0], 0),
+        Particle(5, "initiator", [5, 0, 0], 0),
+        Particle(6, "initiator", [6, 0, 0], 0),
+    ]
+    network = Network(particles)
+    network.add_bond(0, 1, 1)
+    network.add_bond(1, 2, 2)
+    network.add_bond(5, 6, 3)
+
+    components, _ = find_component(network)
+    masses = calc_component_masses(network, config, components)
+    selected = select_polymer_for_masses(network, components, masses)
+
+    expected = (
+        config.initiator_molecular_weight_g_mol
+        + config.monomer_molecular_weight_g_mol
+        + config.crosslinker_molecular_weight_g_mol
+    )
+
+    assert selected == pytest.approx([expected])
+
+
+def test_calc_molecular_weight_stats():
+    """Check Mn, Mw, and PDI for a known molecular distribution."""
+    mn, mw, pdi = calc_molecular_weight_stats([100, 200, 300])
+
+    assert mn == pytest.approx(200)
+    assert mw == pytest.approx(700 / 3)
+    assert pdi == pytest.approx(7 / 6)
+
+
+def test_calc_molecular_weight_stats_edge_cases():
+    """Check monodisperse and empty molecular populations."""
+    assert calc_molecular_weight_stats([100, 100]) == (
+        100, 100, 1
+    )
+    assert calc_molecular_weight_stats([]) == (
+        None, None, None
+    )
+
+
+# data export
 def test_calc_validation_rows():
     """Check snapshot row structure and observed concentrations."""
     config = SimulationConfig.from_json("config/example.json")
@@ -425,14 +603,22 @@ def test_calc_validation_constants():
     constants = calc_validation_constants(result, params)
     values = {name: value for name, value, units in constants}
 
-    assert len(constants) == 30
+    assert len(constants) == 32
     assert values["Seed"] == config.seed
     assert values["Box length"] == config.box_length_nm
     assert values["Total time"] == pytest.approx(
         calc_time(20, config)
     )
+    assert values["Monomer molar mass"] == (
+        config.monomer_molecular_weight_g_mol
+    )
+    assert values["Crosslinker molar mass"] == (
+        config.crosslinker_molecular_weight_g_mol
+    )
+    assert values["Initiator molar mass"] == (
+        config.initiator_molecular_weight_g_mol
+    )
     assert values["Initiator efficiency"] is None
-    assert values["Predicted mean kinetic chain length"] is None
     assert values["Mn"] is None
     assert values["Mw"] is None
     assert values["PDI"] is None
@@ -482,3 +668,75 @@ def test_export_validation(tmp_path):
     assert equation_data[1][0] == "step_000000"
     assert equation_data[1][1] == "0.0"
     assert equation_data[1][9:] == ["", "", "", "", ""]
+
+
+def test_select_polymer_for_masses_ids():
+    """Check that selected polymers retain their component IDs."""
+    network = Network([
+        Particle(0, "monomer", [0, 0, 0], 0),
+        Particle(1, "monomer", [1, 0, 0], 0),
+        Particle(2, "monomer", [2, 0, 0], 1),
+    ])
+    network.add_bond(0, 1, 1)
+
+    components, _ = find_component(network)
+    masses = calc_component_masses(
+        network, SimulationConfig(), components
+    )
+
+    selected = select_polymer_for_masses(
+        network, components, masses, return_ids=True
+    )
+
+    assert selected == [(0, pytest.approx(masses[0]))]
+
+
+def test_export_polymer_masses(tmp_path):
+    """Check final polymer masses, component IDs, and particle counts."""
+    config = SimulationConfig()
+    network = Network([
+        Particle(0, "initiator", [0, 0, 0], 0),
+        Particle(1, "monomer", [1, 0, 0], 0),
+        Particle(2, "crosslinker", [2, 0, 0], 0),
+        Particle(3, "monomer", [3, 0, 0], 0),
+        Particle(4, "monomer", [4, 0, 0], 0),
+        Particle(5, "monomer", [5, 0, 0], 1),
+    ], time=20)
+
+    network.add_bond(0, 1, 1)
+    network.add_bond(1, 2, 2)
+    network.add_bond(3, 4, 3)
+
+    result = SimulationResult(
+        network=network,
+        snapshots=[network.snapshot()],
+        events_log=[],
+        config=config,
+    )
+
+    export_result(result, tmp_path)
+
+    with (tmp_path / "polymer_masses.csv").open(
+            newline="", encoding="utf-8") as handle:
+        rows = list(csv.DictReader(handle))
+
+    mi = config.initiator_molecular_weight_g_mol
+    mm = config.monomer_molecular_weight_g_mol
+    mx = config.crosslinker_molecular_weight_g_mol
+
+    assert len(rows) == 2
+    assert list(rows[0]) == [
+        "component_id", "particle_count",
+        "molar_mass_g_mol", "particle_ids",
+    ]
+    assert [row["component_id"] for row in rows] == ["0", "1"]
+    assert [row["particle_count"] for row in rows] == ["3", "2"]
+    assert [row["particle_ids"] for row in rows] == [
+        "0;1;2", "3;4",
+    ]
+    assert [float(row["molar_mass_g_mol"]) for row in rows] == (
+        pytest.approx([mi + mm + mx, 2 * mm])
+    )
+    assert not list(
+        (tmp_path / "snapshots").glob("*polymer_masses.csv")
+    )

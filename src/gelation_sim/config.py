@@ -37,6 +37,9 @@ class SimulationConfig:
     capture_radius_nm: float = 1.50
     bond_length_nm: float = 0.82
     constraint_iterations: int = 8
+    monomer_molecular_weight_g_mol: float = 28.05
+    crosslinker_molecular_weight_g_mol: float = 54.09
+    initiator_molecular_weight_g_mol: float = 164.21
     monomer_diffusion_nm2_s: float = 0.8
     crosslinker_diffusion_nm2_s: float = 0.5
     initiator_diffusion_nm2_s: float = 1.0
@@ -61,6 +64,9 @@ class SimulationConfig:
             "time_step_s",
             "capture_radius_nm",
             "bond_length_nm",
+            "monomer_molecular_weight_g_mol",
+            "crosslinker_molecular_weight_g_mol",
+            "initiator_molecular_weight_g_mol",
         )
         probabilities = (
             "initiation_probability",

@@ -57,8 +57,13 @@ def test_validation_integration(tmp_path):
     ) as handle:
         equation_data = list(csv.reader(handle))
 
+    with (output_dir / "polymer_masses.csv").open(
+        newline="", encoding="utf-8"
+    ) as handle:
+        polymer_data = list(csv.DictReader(handle))
+
     assert constant_data[0] == ["Value", "", "Units"]
-    assert len(constant_data) == 31
+    assert len(constant_data) == 33
 
     assert equation_data[0] == list(VALIDATION_EQUATION_FIELDS)
     assert len(equation_data) == len(loaded.snapshots) + 1
@@ -75,10 +80,32 @@ def test_validation_integration(tmp_path):
         calc_time(config.max_steps, config)
     )
 
-    assert values["Mn"] == ""
-    assert values["Mw"] == ""
-    assert values["PDI"] == ""
+    assert float(values["Monomer molar mass"]) == pytest.approx(
+        config.monomer_molecular_weight_g_mol
+    )
+    assert float(values["Crosslinker molar mass"]) == pytest.approx(
+        config.crosslinker_molecular_weight_g_mol
+    )
+    assert float(values["Initiator molar mass"]) == pytest.approx(
+        config.initiator_molecular_weight_g_mol
+    )
 
+    masses = [
+        float(row["molar_mass_g_mol"])
+        for row in polymer_data
+    ]
+
+    if masses:
+        mn = sum(masses) / len(masses)
+        mw = sum(mass ** 2 for mass in masses) / sum(masses)
+
+        assert float(values["Mn"]) == pytest.approx(mn)
+        assert float(values["Mw"]) == pytest.approx(mw)
+        assert float(values["PDI"]) == pytest.approx(mw / mn)
+    else:
+        assert values["Mn"] == ""
+        assert values["Mw"] == ""
+        assert values["PDI"] == ""
     for i, snapshot in enumerate(loaded.snapshots):
         row = equation_data[i + 1]
         step = snapshot.time
