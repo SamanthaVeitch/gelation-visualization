@@ -12,3 +12,8 @@ data/
 
 #File types
 *.txt
+
+/ssshtest
+
+# Allow functional test data
+!/tests/data/
