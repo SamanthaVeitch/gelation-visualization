@@ -408,15 +408,17 @@ Run at repository root:
 
 ```bash
 python -m pytest -q
+bash tests/func/functional_tests.sh
 python -m pycodestyle src tests
 ```
 
-GitHub Actions runs both commands on each push and pull request, and when
-manually dispatched. All project Python code follows **PEP 8** (the Python
-style convention), using module and function docstrings, explanatory inline
-comments, and type annotations. Tests cover the data contract, counts and
-validation, radical mechanisms, periodic encounters, seeded repeatability,
-independent snapshots, and output CSV schemas.
+GitHub Actions runs style checks, Python tests, and Bash functional tests
+on each push, pull request, and manual dispatch. Python code follows
+**PEP 8** conventions with docstrings, comments, and type annotations.
+Python tests cover simulation behavior, periodic boundaries, reproducibility,
+and CSV schemas. Bash functional tests use `ssshtest` and a small,
+seeded configuration file to verify command-line behavior, exit codes,
+standard output, standard error, and generated files.
 
 ## Model scope and next scientific steps
 

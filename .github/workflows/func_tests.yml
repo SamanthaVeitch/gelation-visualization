@@ -27,5 +27,8 @@ jobs:
       - name: Install package
         run: python -m pip install -e .
 
-      - name: Run func tests
+      - name: Run Python functional tests
         run: python -m pytest tests/func -v
+
+      - name: Run Bash functional tests
+        run: bash tests/func/functional_tests.sh
